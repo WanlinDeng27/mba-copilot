@@ -5,6 +5,7 @@ import {
   ChevronRight,
   FileText,
   FolderUp,
+  ListChecks,
   Menu,
   MessageSquarePlus,
   Send,
@@ -18,6 +19,7 @@ import { useDropzone, type DropEvent } from 'react-dropzone';
 import ReactMarkdown from 'react-markdown';
 import DocumentTree from './components/DocumentTree';
 import PasswordGate from './components/PasswordGate';
+import QuizCard from './components/QuizCard';
 import SetupDiagnostics from './components/SetupDiagnostics';
 import SettingsModal, { loadSettings } from './components/SettingsModal';
 import type {
@@ -28,6 +30,8 @@ import type {
   DocumentsResponse,
   ExtractResponse,
   Message,
+  QuizQuestion,
+  QuizResponse,
   UploadResponse,
 } from './types';
 import { DEFAULT_SETTINGS } from './types';
@@ -118,6 +122,9 @@ function writeStoredList(key: string, list: string[]): void {
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
+  const [quiz, setQuiz] = useState<QuizQuestion[] | null>(null);
+  const [quizKey, setQuizKey] = useState(0); // New key = fresh answers
+  const [quizLoading, setQuizLoading] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
@@ -302,6 +309,38 @@ export default function Home() {
       ]);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleQuiz = async () => {
+    if (quizLoading || isLoading) return;
+    const scope = retrievalScope(selectedDocIds, documents.map((d) => d.id), documentsLoaded);
+    if (scope === null) return;
+    // undefined means every document is ticked: the quiz endpoint wants the IDs.
+    const ids = scope ?? documents.map((d) => d.id);
+    if (ids.length === 0) {
+      setError('Tick at least one document to be quizzed on.');
+      return;
+    }
+    setQuizLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/backend/quiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ document_ids: ids, chat_model: settings.chat_model }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || 'Failed to write a quiz');
+      }
+      const data: QuizResponse = await res.json();
+      setQuiz(data.questions);
+      setQuizKey((k) => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'An error occurred');
+    } finally {
+      setQuizLoading(false);
     }
   };
 
@@ -917,6 +956,22 @@ export default function Home() {
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+            {(quiz || quizLoading) && (
+              <div className="max-w-3xl mx-auto mb-6">
+                {quiz && (
+                  <QuizCard
+                    key={quizKey}
+                    questions={quiz}
+                    onNewQuiz={handleQuiz}
+                    onClose={() => setQuiz(null)}
+                    disabled={quizLoading}
+                  />
+                )}
+                {quizLoading && (
+                  <p className="text-sm text-slate-500 mt-3">Writing your quiz...</p>
+                )}
+              </div>
+            )}
             {messages.length === 0 ? (
               <div className="max-w-2xl mx-auto text-center py-8 sm:py-12">
                 <Sparkles className="w-12 h-12 mx-auto mb-4 text-columbia-500" />
@@ -1054,6 +1109,16 @@ export default function Home() {
                 title={documentsLoaded ? 'Send message' : 'Waiting for your documents to load'}
               >
                 <Send className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleQuiz}
+                disabled={isLoading || quizLoading || !documentsLoaded || documents.length === 0}
+                className="px-4 py-3 border border-columbia-600 text-columbia-700 rounded-xl hover:bg-columbia-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+                title="Write 5 multiple-choice questions from your ticked documents"
+              >
+                <ListChecks className="w-5 h-5" />
+                <span className="hidden sm:inline">Quiz me</span>
               </button>
             </form>
           </div>

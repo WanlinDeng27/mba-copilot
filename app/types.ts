@@ -109,3 +109,14 @@ export const AVAILABLE_MODELS = [
   { value: 'gpt-4o-mini', label: 'GPT-4o Mini (Fast, affordable)' },
   { value: 'gpt-4o', label: 'GPT-4o (Most capable)' },
 ];
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  answer: number; // Index of the correct option
+  explanation: string;
+  source: string; // Filename of the document the question came from
+}
+
+export interface QuizResponse {
+  questions: QuizQuestion[];
+}
